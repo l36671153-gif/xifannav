@@ -138,8 +138,16 @@ export class NavigationAPI {
       await this.db.exec('ALTER TABLE sites ADD COLUMN is_public INTEGER DEFAULT 1;');
     } catch {}
     try {
-      await this.db.exec('CREATE INDEX IF NOT EXISTS idx_groups_is_public ON groups(is_public);');
-      await this.db.exec('CREATE INDEX IF NOT EXISTS idx_sites_is_public ON sites(is_public);');
+      // Drop old single-column indexes (replaced by composite indexes below)
+      await this.db.exec('DROP INDEX IF EXISTS idx_groups_is_public;');
+      await this.db.exec('DROP INDEX IF EXISTS idx_sites_is_public;');
+      // Composite indexes covering WHERE is_public + ORDER BY order_num / JOIN group_id
+      await this.db.exec(
+        'CREATE INDEX IF NOT EXISTS idx_groups_public_order ON groups(is_public, order_num);'
+      );
+      await this.db.exec(
+        'CREATE INDEX IF NOT EXISTS idx_sites_group_public_order ON sites(group_id, is_public, order_num);'
+      );
     } catch {}
 
     // 首先检查数据库是否已初始化
