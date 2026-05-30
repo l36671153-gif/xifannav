@@ -124,7 +124,10 @@ export class NavigationAPI {
     this.authEnabled = env.AUTH_ENABLED === 'true';
     this.username = env.AUTH_USERNAME || '';
     this.passwordHash = env.AUTH_PASSWORD || ''; // 现在存储的是哈希
-    this.secret = env.AUTH_SECRET || 'DefaultSecretKey';
+    if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 16) {
+      throw new Error('AUTH_SECRET must be set and at least 16 characters long');
+    }
+    this.secret = env.AUTH_SECRET;
   }
 
   // 初始化数据库表

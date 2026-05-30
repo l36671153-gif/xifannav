@@ -12,7 +12,7 @@
     "AUTH_REQUIRED_FOR_READ": "false",
     "AUTH_USERNAME": "admin",
     "AUTH_PASSWORD": "$2a$10$Ad1Vu8l8RNdrMn5RPj0pjeLQHh3sTd.OyqjNKFrWTNT/cj1DzkwAi",
-    "AUTH_SECRET": "navihive-test-secret-2025"
+    "AUTH_SECRET": "<REPLACE_WITH_RANDOM_SECRET_32_CHARS_MIN>"
   },
   "d1_databases": [
     {

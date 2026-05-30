@@ -23,8 +23,9 @@
     ],
     "vars": {
         "AUTH_ENABLED": "true",
-        "AUTH_USERNAME": "linuxdo",
-        "AUTH_PASSWORD": "linuxdo",
-        "AUTH_SECRET": "linuxdo"
+        "AUTH_REQUIRED_FOR_READ": "false",
+        "AUTH_USERNAME": "admin",
+        "AUTH_PASSWORD": "<REPLACE_WITH_BCRYPT_HASH>",
+        "AUTH_SECRET": "<REPLACE_WITH_RANDOM_SECRET_32_CHARS_MIN>"
     }
 }
