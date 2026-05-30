@@ -281,9 +281,11 @@ function getCorsHeaders(request: Request): Record<string, string> {
     let allowedOrigin: string | null = null;
 
     if (origin) {
-        // 检查是否在允许列表中，或者是 workers.dev 子域名
+        // Check if origin is in the allow-list or is same-origin
+        // NOTE: Previously allowed any *.workers.dev subdomain, which is too permissive
+        // as any Cloudflare Worker could make cross-origin requests.
+        // Now only allow same-origin and explicitly listed origins.
         const isAllowed = ALLOWED_ORIGINS.includes(origin) ||
-            origin.endsWith('.workers.dev') ||
             origin === requestUrl.origin; // 同源
 
         allowedOrigin = isAllowed ? origin : null;
@@ -364,9 +366,9 @@ export default {
                 if (path === "login" && method === "POST") {
                     try {
                         // 速率限制检查
-                        const clientIP = request.headers.get('CF-Connecting-IP') ||
-                                       request.headers.get('X-Forwarded-For') ||
-                                       'unknown';
+                        // Only trust CF-Connecting-IP (set by Cloudflare, cannot be spoofed)
+                        // X-Forwarded-For is user-controllable and must not be used for rate limiting
+                        const clientIP = request.headers.get('CF-Connecting-IP') || 'unknown';
 
                         if (!loginRateLimiter.check(clientIP)) {
                             const remaining = loginRateLimiter.getRemaining(clientIP);
@@ -501,8 +503,42 @@ export default {
                     );
                 }
 
-                // 初始化数据库接口 - 不需要验证
+                // 初始化数据库接口 - 需要认证（防止未授权的数据库重置）
                 if (path === "init" && method === "GET") {
+                    // 检查认证状态
+                    if (api.isAuthEnabled()) {
+                        const cookieHeader = request.headers.get("Cookie");
+                        let initToken: string | null = null;
+
+                        if (cookieHeader) {
+                            const cookies = cookieHeader.split(';').reduce((acc, cookie) => {
+                                const [key, value] = cookie.trim().split('=');
+                                if (key) acc[key] = value || '';
+                                return acc;
+                            }, {} as Record<string, string>);
+                            initToken = cookies['auth_token'] || null;
+                        }
+
+                        if (!initToken) {
+                            const authHeader = request.headers.get("Authorization");
+                            if (authHeader) {
+                                const [authType, headerToken] = authHeader.split(" ");
+                                if (authType === "Bearer" && headerToken) {
+                                    initToken = headerToken;
+                                }
+                            }
+                        }
+
+                        if (!initToken) {
+                            return createResponse("认证失败：数据库初始化需要管理员权限", request, { status: 401 });
+                        }
+
+                        const verifyResult = await api.verifyToken(initToken);
+                        if (!verifyResult.valid) {
+                            return createResponse("认证失败：无效的令牌", request, { status: 401 });
+                        }
+                    }
+
                     const initResult = await api.initDB();
                     if (initResult.alreadyInitialized) {
                         return createResponse("数据库已经初始化过，无需重复初始化", request, { status: 200 });
@@ -922,10 +958,16 @@ export default {
                     return createJsonResponse(configs, request);
                 } else if (path.startsWith("configs/") && method === "GET") {
                     const key = path.substring("configs/".length);
+                    if (!isValidConfigKey(key)) {
+                        return createJsonResponse({ error: "无效的配置键名" }, request, { status: 400 });
+                    }
                     const value = await api.getConfig(key);
                     return createJsonResponse({ key, value }, request);
                 } else if (path.startsWith("configs/") && method === "PUT") {
                     const key = path.substring("configs/".length);
+                    if (!isValidConfigKey(key)) {
+                        return createJsonResponse({ error: "无效的配置键名" }, request, { status: 400 });
+                    }
                     const data = (await validateRequestBody(request)) as ConfigInput;
 
                     // 验证配置数据
@@ -957,6 +999,9 @@ export default {
                     return createJsonResponse({ success: result }, request);
                 } else if (path.startsWith("configs/") && method === "DELETE") {
                     const key = path.substring("configs/".length);
+                    if (!isValidConfigKey(key)) {
+                        return createJsonResponse({ error: "无效的配置键名" }, request, { status: 400 });
+                    }
                     const result = await api.deleteConfig(key);
                     return createJsonResponse({ success: result }, request);
                 }
@@ -1206,11 +1251,22 @@ function validateSite(data: SiteInput): {
     };
 }
 
+/**
+ * Validate config key: alphanumeric, underscores, dashes, dots only; max 100 chars.
+ */
+function isValidConfigKey(key: string): boolean {
+    if (!key || key.length > 100) return false;
+    return /^[A-Za-z0-9_\-.]+$/.test(key);
+}
+
 function validateConfig(data: ConfigInput): { valid: boolean; errors?: string[] } {
     const errors: string[] = [];
 
     if (data.value === undefined || typeof data.value !== "string") {
         errors.push("配置值必须是字符串类型");
+    } else if (data.value.length > 51200) {
+        // Limit config values to 50KB to prevent abuse
+        errors.push("配置值长度不能超过 50KB");
     }
 
     return { valid: errors.length === 0, errors };
